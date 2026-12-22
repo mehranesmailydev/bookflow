@@ -1,0 +1,33 @@
+name: BookFlow checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install ZIP and check the isolated studio
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            ./scripts/local.ps1 start
+            $sources = @(Get-Item bookflow.php) + @(Get-ChildItem includes,scripts,tests -Filter *.php -Recurse)
+            foreach ($file in $sources) {
+              & ./work/php/php.exe -l $file.FullName
+              if ($LASTEXITCODE) {throw 'PHP lint failed'}
+            }
+            foreach ($file in Get-ChildItem assets -Filter *.js) {
+              node --check $file.FullName
+              if ($LASTEXITCODE) {throw 'JavaScript syntax failed'}
+            }
+            python tests/package.py
+            if ($LASTEXITCODE) {throw 'Packaging checks failed'}
+            ./scripts/local.ps1 test
+          } finally {
+            ./scripts/local.ps1 stop
+          }
